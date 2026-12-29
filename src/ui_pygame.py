@@ -41,9 +41,13 @@ class Button:
             border = BG if self.enabled else "#B9C0BA"
             pygame.draw.rect(surf, border, self.rect, 2, border_radius=radius)
             if not self.enabled:
-                text_color = "#9AA19C"
+                pygame.draw.rect(surf, "#E3DAC3", self.rect, border_radius=radius)   # fundal gri
+                text_color = "#6B756F"
         label = font.render(self.text, True, text_color)
         surf.blit(label, label.get_rect(center=self.rect.center))
+        
+
+
 class Setup:
     def __init__(self, app):
         self.app = app
@@ -127,7 +131,10 @@ class BoardGame:
         # 2. datele și jocul
         self.tiles = build()
         self.game = GameState(self.tiles, [Player(n) for n in names])
-
+        #temp test set
+        for i in (1, 3):                  # setul maro pentru primul jucător
+            self.game.players[0].add_property(self.tiles[i])
+        
         # 3. butoanele
         u = h / 900
         self.u = u
@@ -154,7 +161,19 @@ class BoardGame:
         self.end_button = Button(inner.x, y_big, inner.w, big_h, "Termină tura",self.game.end_turn, "dark")
         self.buy_button = Button(inner.x, y_small, small_w, small_h, "Cumpără",self.game.buy_current, "outline")
         self.auction_button = Button(inner.x + small_w + gap, y_small, small_w, small_h, "Licitație", self.open_auction, "outline")        
-        self.trade_button = Button(inner.x + 2 * (small_w + gap), y_small, small_w, small_h,"Trade", lambda: None, "outline")
+        self.trade_button = Button(inner.x + 2 * (small_w + gap), y_small, small_w, small_h, "Trade", self.open_trade, "outline")
+        cw, ch = int(360 * u), int(520 * u)
+        self.card = pygame.Rect(0, 0, cw, ch)
+        self.card.center = (int(self.left + self.size / 2), int(self.top + self.size / 2))
+        bw, bh = (cw - 3 * gap) // 2, int(48 * u)
+        y2 = self.card.bottom - bh - gap
+        y1 = y2 - bh - gap
+        self.build_button = Button(self.card.x + gap, y1, bw, bh, "Construiește", self.build_house)
+        self.sell_button = Button(self.card.x + 2 * gap + bw, y1, bw, bh, "Vinde", self.sell_house, "outline")
+        self.mortgage_button = Button(self.card.x + gap, y2, cw - 2 * gap, bh, "",self.mortgage, "outline")
+        self.pay_button = Button(inner.x, y_big, inner.w, big_h, "", self.game.pay_debt)
+
+    
     def open_auction(self):
         self.game.start_auction()
         self.app.scene = AuctionScreen(self.app, self)
@@ -188,7 +207,7 @@ class BoardGame:
         self.app.scene = MainMenu(self.app)
 
     def visible_buttons(self):
-        phase = self.game.phase
+        g, phase = self.game, self.game.phase
         self.buy_button.enabled = phase == "BUY_DECISION"
         self.auction_button.enabled = phase == "BUY_DECISION"
         self.trade_button.enabled = phase in ("ROLL", "END_TURN")
@@ -197,8 +216,76 @@ class BoardGame:
             buttons.append(self.roll_button)
         elif phase == "END_TURN":
             buttons.append(self.end_button)
+        elif phase == "DEBT":
+            self.pay_button.text = f"Plătește datoria: {g.debt} lei"
+            self.pay_button.enabled = g.current_player.can_afford(g.debt)
+            self.pay_button.style = "gold" if self.pay_button.enabled else "outline"
+            buttons.append(self.pay_button)
+
+        tile = self.selected_property()
+        if tile and tile.owner == g.current_player.name:
+            if isinstance(tile, Property):
+                self.build_button.enabled = g.can_build(tile)
+                self.build_button.style = "gold" if self.build_button.enabled else "outline"
+                self.sell_button.enabled = g.can_sell(tile)
+                self.sell_button.style = "dark" if self.sell_button.enabled else "outline"
+                buttons += [self.build_button, self.sell_button]
+            if tile.mortgaged:
+                self.mortgage_button.text = f"Răscumpără: {tile.mortgage_buy} lei"
+                self.mortgage_button.enabled = g.can_unmortgage(tile)
+            else:
+                self.mortgage_button.text = f"Ipotechează: +{tile.mortgage} lei"
+                self.mortgage_button.enabled = g.can_mortgage(tile)
+            buttons.append(self.mortgage_button)
         return buttons
 
+    def draw_property_card(self, surf):
+        tile = self.selected_property()
+        if tile is None:
+            return
+        u = self.u
+        pygame.draw.rect(surf, IVORY, self.card, border_radius=int(18 * u))
+        head = pygame.Rect(self.card.x, self.card.y, self.card.w, int(70 * u))
+        colour = getattr(tile, "colour", None)
+        pygame.draw.rect(surf, COLOURS.get(colour, "#3C4846"), head,
+                         border_top_left_radius=int(18 * u),
+                         border_top_right_radius=int(18 * u))
+        ink = BG if colour in ("yellow", "light_blue") else "white"
+        name = self.name_font.render(tile.name, True, ink)
+        surf.blit(name, name.get_rect(center=head.center))
+
+        active = -1
+        if isinstance(tile, Property):
+            names = ["Chirie", "Set complet", "1 casă", "2 case", "3 case", "4 case", "Hotel"]
+            rows = list(zip(names, tile.rent))
+            rows.append(("Preț casă", tile.house_price))
+            if tile.owner and not tile.mortgaged:
+                active = tile.houses + 1 if tile.houses else int(self.game.has_set(tile))
+        elif isinstance(tile.rent, list):
+            rows = [(f"Gări: {n}", v) for n, v in enumerate(tile.rent, 1)]
+        else:
+            rows = [("O companie", "zaruri x 4"), ("Ambele", "zaruri x 10")]
+        rows.append(("Ipotecă", tile.mortgage))
+        rows.append(("Proprietar", tile.owner or "liber"))
+
+        y = head.bottom + int(10 * u)
+        for n, (label, value) in enumerate(rows):
+            row = pygame.Rect(self.card.x + int(14 * u), y, self.card.w - int(28 * u), int(30 * u))
+            if n == active:
+                pygame.draw.rect(surf, "#FBE7AE", row, border_radius=6)
+            left = self.text_font.render(label, True, BG)
+            right = self.text_font.render(str(value), True, BG)
+            surf.blit(left, left.get_rect(midleft=(row.x + 8, row.centery)))
+            surf.blit(right, right.get_rect(midright=(row.right - 8, row.centery)))
+            y += row.h
+    def selected_property(self):
+        if self.selected is None:
+            return None
+        tile = self.tiles[self.selected]
+        return tile if hasattr(tile, "price") else None
+
+    def mortgage(self):
+        self.game.toggle_mortgage(self.selected_property())
     def draw_panel(self, surf):
         u = self.u
         pygame.draw.rect(surf, IVORY, self.panel, border_radius=int(20 * u))
@@ -228,8 +315,7 @@ class BoardGame:
             step = min(15 * u, (inner.w - 190 * u) / max(len(p.properties), 1))
             for i, tile in enumerate(p.properties):
                 colour = COLOURS.get(getattr(tile, "colour", None), "#3C4846")
-                pygame.draw.rect(surf, colour,
-                                 (left + i * step, card.y + int(36 * u), int(12 * u), int(16 * u)),border_radius=3)
+                pygame.draw.rect(surf, colour, (left + i * step, card.y + int(36 * u), int(12 * u), int(16 * u)),border_radius=3)
 
             money = self.money_font.render(f"{p.money} lei", True, BG)
             surf.blit(money, money.get_rect(midright=(card.right - int(14 * u), card.centery)))
@@ -263,18 +349,18 @@ class BoardGame:
     def draw_pawns(self, surf):
         r = int(self.cell * 0.11)
         for n, p in enumerate(self.game.players):
+            if p.bankrupt:
+                continue
             rect = self.tile_rect(p.poz)
-            x = rect.x + 2 * r + (n % 3) * int(2.3 * r)
-            y = rect.bottom - 2 * r - (n // 3) * int(2.3 * r)
-            pygame.draw.circle(surf, PAWNS[n], (x, y), r)
 
 
     def draw(self, surf):
         surf.fill("#12302E")
-        for tile in self.tiles:
-            i = tile.poz - 1                        
-            rect = self.tile_rect(i)                
-            color = "#FBE7AE" if i == self.selected else "#F4EEDF"   # și aici
+        for i, tile in enumerate(self.tiles):       # în loc de cele două rânduri
+            rect = self.tile_rect(i)
+            color = "#FBE7AE" if i == self.selected else "#F4EEDF"
+            if getattr(tile, "mortgaged", False) and i != self.selected:
+                color = "#BDB9AE"
             pygame.draw.rect(surf, color, rect)
 
             area = rect.copy()                      # locul pentru text
@@ -296,6 +382,21 @@ class BoardGame:
                     area.x += t
                     area.w -= t
                 pygame.draw.rect(surf, COLOURS[tile.colour], band)
+                strip = pygame.Rect(band)
+                s = int(t * 0.7)
+                for n in range(1 if tile.houses == 5 else tile.houses):
+                    if side in (0, 2):
+                        house = pygame.Rect(strip.x + 4 + n * (s + 3), strip.centery - s // 2, s, s)
+                        if tile.houses == 5:
+                            house.w = 2 * s          # hotel
+                    else:
+                        house = pygame.Rect(strip.centerx - s // 2, strip.y + 4 + n * (s + 3), s, s)
+                        if tile.houses == 5:
+                            house.h = 2 * s
+                    color = "#E01B1B" if tile.houses == 5 else "#22C55E" 
+                    pygame.draw.rect(surf, color, house)
+                    pygame.draw.rect(surf, "white", house, 2)       
+                    
 
             pygame.draw.rect(surf, "#8D9A8F", rect, 1)
 
@@ -304,6 +405,7 @@ class BoardGame:
                 lines.append(f"{tile.price} lei")
             self.draw_lines(surf, lines, area)
         self.draw_pawns(surf)
+        self.draw_property_card(surf)     # lipsea
         self.draw_panel(surf)
 
     def wrap(self, text, max_width, font=None):
@@ -324,7 +426,15 @@ class BoardGame:
             surf.blit(img, img.get_rect(midtop=(area.centerx, y)))
             y += height
 
+    
 
+    def build_house(self):
+        self.game.build_house(self.selected_property())
+
+    def sell_house(self):
+        self.game.sell_house(self.selected_property())
+
+    
 
 
 class MainMenu:
