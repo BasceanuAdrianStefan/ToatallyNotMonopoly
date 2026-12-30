@@ -1,7 +1,10 @@
 import random
-from dataclasses import dataclass, field
+from dataclasses import *
 
+from cards import *
 
+card: object = None
+card_kind: str = ""
 @dataclass
 class GameState:
     board: list
@@ -16,6 +19,7 @@ class GameState:
     auction_players: list[int] = field(default_factory=list)
     debt: int = 0
     creditor: int | None = None
+    doubles: int = 0
     
     def roll_dice(self) -> tuple[int, int]:
         d1, d2 = random.randint(1, 6), random.randint(1, 6)
@@ -31,31 +35,109 @@ class GameState:
         self.log = self.log[-12:]
 
     
-
-    def step_turn_roll(self) -> dict:
+    def step_turn_roll(self) -> None:
+        if self.phase != "ROLL":
+            return
         p = self.current_player
         d1, d2 = self.roll_dice()
         total = d1 + d2
+        
+            
+        if not self.handle_doubles(p, d1 == d2):     # linia care lipsea
+            return
         passed_go = p.move(total, board_size=len(self.board))
         tile = self.board[p.poz]
         self.add_log(f"{p.name} a dat {d1}+{d2}={total} -> {tile.name}")
         if passed_go:
             self.add_log(f"{p.name} a trecut pe la Start (+200)")
+        self.resolve_tile(total)
+        
 
-        info = {"dice": (d1, d2), "tile": tile, "action": None}
+    def resolve_tile(self, total: int) -> None:
+        p = self.current_player
+        tile = self.board[p.poz]
         owner = getattr(tile, "owner", None)
         price = getattr(tile, "price", None)
-
+        kind = getattr(tile, "event_type", None)
+        
         if price is not None and owner is None:
             self.phase = "BUY_DECISION"
-            info["action"] = "OFFER_BUY"
-        else:
-            self.phase = "END_TURN"
-            if price is not None and owner != p.name:
-                self.pay_rent(tile, total)
-            elif getattr(tile, "event_type", None) == "pay":   # taxe
-                self.charge(-tile.money, None)
-        return info
+            return
+        self.phase = "END_TURN"
+            
+        if price is not None and owner != p.name:
+            self.pay_rent(tile, total)
+        elif kind == "pay":
+            self.charge(-tile.money, None)
+        elif kind in ("chance", "chest"):
+            self.draw_card(kind)
+        elif getattr(tile,"event_type",None)=="go_to_prison":
+            self.send_to_jail()
+
+    def handle_doubles(self, p, double: bool) -> bool:
+        """Întoarce True dacă pionul trebuie să se miște."""
+        if p.in_jail:
+            self.doubles = 0                  # din pușcărie nu mai dai o dată
+            if double:
+                p.in_jail = False
+                p.jail_turns = 0
+                self.add_log(f"{p.name} iese cu dublă")
+                return True
+            p.jail_turns += 1
+            if p.jail_turns < 3:
+                self.add_log(f"{p.name} rămâne în pușcărie")
+                self.phase = "END_TURN"
+                return False
+            p.in_jail = False
+            p.jail_turns = 0
+            self.charge(50, None)
+            return self.phase == "ROLL"       # False dacă nu are bani (DEBT)
+
+        self.doubles = self.doubles + 1 if double else 0
+        if self.doubles == 3:
+            self.add_log(f"{p.name}: a 3-a dublă!")
+            self.send_to_jail()
+            return False
+        return True
+
+    def send_to_jail(self) -> None:
+        p = self.current_player
+        p.poz = 10
+        p.in_jail = True
+        p.jail_turns = 0
+        self.doubles = 0
+        self.phase = "END_TURN"
+        self.add_log(f"{p.name} merge la pușcărie")
+
+    def draw_card(self, kind: str) -> None:
+        self.card = random.choice(CHANCE_DECK if kind == "chance" else CHEST_DECK)
+        self.card_kind = kind
+        self.phase = "CARD"
+
+    def apply_card(self) -> None:
+        if self.phase != "CARD":
+            return
+        p, card = self.current_player, self.card
+        self.card = None
+        self.phase = "END_TURN"
+        self.add_log(f"{p.name}: {card.description}")
+
+        if card.jail_card:
+            p.jail_cards += 1
+        if card.money and card.money > 0:
+            p.money += card.money
+        elif card.money:
+            self.charge(-card.money, None)
+        if card.per_house or card.per_hotel:
+            houses = [getattr(t, "houses", 0) for t in p.properties]
+            cost = (sum(h for h in houses if h < 5) * (card.per_house or 0)
+                    + houses.count(5) * (card.per_hotel or 0))
+            self.charge(cost, None)
+        if card.move_to == 10:                  # cartea trimite la pușcărie
+            self.send_to_jail()
+        elif card.move_to is not None:
+            p.move_to(card.move_to, collect_go=card.collect_go)
+            self.resolve_tile(sum(self.last_dice))
 
     def buy_current(self) -> bool:
         if self.phase != "BUY_DECISION":
@@ -80,6 +162,11 @@ class GameState:
         if len(alive) <= 1:
             self.phase = "GAME_OVER"
             return
+        p = self.current_player
+        if self.doubles and not p.bankrupt and not p.in_jail:
+            self.phase = "ROLL"               # același jucător dă din nou
+            return
+        self.doubles = 0
         for _ in range(len(self.players)):
             self.current_idx = (self.current_idx + 1) % len(self.players)
             if not self.current_player.bankrupt:

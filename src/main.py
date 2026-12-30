@@ -120,7 +120,6 @@ class BoardGame:
         self.app = app
         w, h = app.screen.get_size()
 
-        # 1. mărimile tablei
         margin = h * 0.015
         self.size = min(w, h) - 2 * margin
         self.left = margin
@@ -131,13 +130,20 @@ class BoardGame:
         self.panel_font = pygame.font.Font(None, int(h * 0.035))
         self.selected = None
 
-        # 2. datele și jocul
         self.tiles = build()
         self.game = GameState(self.tiles, [Player(n) for n in names])
-        #temp test set
-        for i in (1, 3):                  # setul maro pentru primul jucător
-            self.game.players[0].add_property(self.tiles[i])
         
+        """
+        #TEST PROPRIETATI BANI BANKRUPCY
+        properties = [tile for tile in self.tiles if hasattr(tile, "price")]
+
+        for i, tile in enumerate(properties):
+            player = self.game.players[i % 2]
+            player.add_property(tile)
+
+        self.game.players[0].money = 0
+        self.game.players[1].money = 0
+        """
         # 3. butoanele
         u = h / 900
         self.u = u
@@ -177,8 +183,8 @@ class BoardGame:
         self.pay_button = Button(inner.x, y_big, inner.w, big_h, "", self.game.pay_debt)
         self.pawn_at = [float(p.poz) for p in self.game.players]
         self.last_tick = pygame.time.get_ticks()
+        self.card_button = Button(self.card.x + gap, self.card.bottom - int(62 * u),self.card.w - 2 * gap, int(52 * u), "OK", self.game.apply_card)
 
-    
     def open_auction(self):
         self.game.start_auction()
         self.app.scene = AuctionScreen(self.app, self)
@@ -212,6 +218,10 @@ class BoardGame:
         self.app.scene = MainMenu(self.app)
 
     def visible_buttons(self):
+        if self.is_moving():
+            return [self.menu_button]
+        if self.game.phase == "CARD":
+            return [self.menu_button, self.card_button]
         g, phase = self.game, self.game.phase
         self.buy_button.enabled = phase == "BUY_DECISION"
         self.auction_button.enabled = phase == "BUY_DECISION"
@@ -220,6 +230,8 @@ class BoardGame:
         if phase == "ROLL":
             buttons.append(self.roll_button)
         elif phase == "END_TURN":
+            again = g.doubles and not g.current_player.in_jail
+            self.end_button.text = "Dă din nou" if again else "Termină tura"
             buttons.append(self.end_button)
         elif phase == "DEBT":
             self.pay_button.text = f"Plătește datoria: {g.debt} lei"
@@ -245,6 +257,22 @@ class BoardGame:
         if self.is_moving():
             return [self.menu_button]
         return buttons
+
+    def draw_event_card(self, surf):
+        if self.game.phase != "CARD" or self.is_moving():
+            return
+        chance = self.game.card_kind == "chance"
+        rounded(surf, IVORY, self.card, border_radius=int(18 * self.u))
+        rounded(surf, GOLD, self.card, 6, border_radius=int(18 * self.u))
+
+        title = self.title_font.render("Chance" if chance else "Chest", True, BG)
+        surf.blit(title, title.get_rect(center=(self.card.centerx, self.card.y + int(70 * self.u))))
+
+        y = self.card.centery - int(40 * self.u)
+        for line in self.wrap(self.game.card.description, self.card.w - 60, self.money_font):
+            img = self.money_font.render(line, True, BG)
+            surf.blit(img, img.get_rect(center=(self.card.centerx, y)))
+            y += self.money_font.get_linesize()
 
     def draw_property_card(self, surf):
         tile = self.selected_property()
@@ -352,6 +380,12 @@ class BoardGame:
             for i in range(40):
                 if self.tile_rect(i).collidepoint(event.pos):
                     self.selected = i
+        #TEST SANSA/CHEST
+        if event.type == pygame.KEYDOWN and self.game.phase in ("ROLL", "END_TURN"):
+            if event.key == pygame.K_c:
+                self.game.draw_card("chance")
+            elif event.key == pygame.K_h:
+                self.game.draw_card("chest")
 
     
 
@@ -407,7 +441,8 @@ class BoardGame:
                 lines.append(f"{tile.price} lei")
             self.draw_lines(surf, lines, area)
         self.draw_pawns(surf)
-        self.draw_property_card(surf)     # lipsea
+        self.draw_property_card(surf)     
+        self.draw_event_card(surf)
         self.draw_panel(surf)
 
     
@@ -421,10 +456,10 @@ class BoardGame:
         return x, y
     def draw_pawns(self, surf):
         now = pygame.time.get_ticks()
-        step = min(now - self.last_tick, 50) / 1000 * 8     # 8 = căsuțe pe secundă
+        step = min(now - self.last_tick, 50) / 1000 * 4     # 8 = căsuțe pe secundă
         self.last_tick = now
-        was_moving = self.is_moving()
         r = int(self.cell * 0.11)
+        was_moving = self.is_moving()
 
         for n, p in enumerate(self.game.players):
             if p.bankrupt:
@@ -441,6 +476,8 @@ class BoardGame:
             x = x1 + (x2 - x1) * f
             y = y1 + (y2 - y1) * f - math.sin(math.pi * f) * r * 1.5   # săritură
             circle(surf, PAWNS[n], (x, y), r)
+        if was_moving and not self.is_moving():     
+            self.selected = self.game.current_player.poz
 
 
     def wrap(self, text, max_width, font=None):

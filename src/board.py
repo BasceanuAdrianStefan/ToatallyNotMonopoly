@@ -70,6 +70,7 @@ class Event:
 Tile = Property | Railway | Event | Utility
 
 
+
 def build() -> list[Tile]:
     board: list[Tile] = [
         Event("Start", 0, "start", money=200),
@@ -82,7 +83,7 @@ def build() -> list[Tile]:
         Event("Chance", 7, "chance"),
         Property("Prima Shops", "light_blue", 8, 100, 50, [6, 12, 30, 90, 270, 400, 550]),
         Property("Lotus Center", "light_blue", 9, 120, 50, [8, 16, 40, 100, 300, 450, 600]),
-        Event("Prison", 10, "prison"),
+        Event("Jail", 10, "prison"),
         Property("Moon Church", "pink", 11, 140, 100, [10, 20, 50, 150, 450, 625, 750]),
         Utility("Electrical Company", 12),
         Property("Zoo", "pink", 13, 140, 100, [10, 20, 50, 150, 450, 625, 750]),
@@ -102,7 +103,7 @@ def build() -> list[Tile]:
         Property("Teatrul Regina Maria", "yellow", 27, 260, 150, [22, 44, 110, 330, 800, 975, 1150]),
         Utility("Water Company", 28),
         Property("Casa Darvas-La Roche", "yellow", 29, 280, 150, [24, 48, 120, 360, 850, 1025, 1200]),
-        Event("Go to Prison", 30, "go_to_prison", move=10),
+        Event("Go to Jail", 30, "go_to_prison", move=10),
         Property("Piata Ferdinand", "green", 31, 300, 200, [26, 52, 130, 390, 900, 1100, 1275]),
         Property("Cetatea Oradea", "green", 32, 300, 200, [26, 52, 130, 390, 900, 1100, 1275]),
         Event("Chest", 33, "chest"),
@@ -114,3 +115,7 @@ def build() -> list[Tile]:
         Property("Baile Felix", "dark_blue", 39, 400, 200, [50, 100, 200, 600, 1400, 1700, 2000]),
     ]
     return board
+
+
+
+
