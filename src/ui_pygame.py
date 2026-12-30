@@ -1,7 +1,10 @@
+import math
+
 import pygame
 
 from board import Property, build
 from GameEngine import GameState
+from graphics import circle, rounded
 from player import Player
 
 W, H = 1440, 900
@@ -31,17 +34,17 @@ class Button:
         radius = self.rect.h // 2
         text_color = BG
         if self.style == "gold":
-            pygame.draw.rect(surf, "#EFC66E" if hover else GOLD, self.rect, border_radius=radius)
+            rounded(surf, "#EFC66E" if hover else GOLD, self.rect, border_radius=radius)
         elif self.style == "dark":
-            pygame.draw.rect(surf, "#1C4A47" if hover else BG, self.rect, border_radius=radius)
+            rounded(surf, "#1C4A47" if hover else BG, self.rect, border_radius=radius)
             text_color = IVORY
         else:                                              # contur
             if hover:
-                pygame.draw.rect(surf, "#EDE5D0", self.rect, border_radius=radius)
+                rounded(surf, "#EDE5D0", self.rect, border_radius=radius)
             border = BG if self.enabled else "#B9C0BA"
-            pygame.draw.rect(surf, border, self.rect, 2, border_radius=radius)
+            rounded(surf, border, self.rect, 2, border_radius=radius)
             if not self.enabled:
-                pygame.draw.rect(surf, "#E3DAC3", self.rect, border_radius=radius)   # fundal gri
+                rounded(surf, "#E3DAC3", self.rect, border_radius=radius)   # fundal gri
                 text_color = "#6B756F"
         label = font.render(self.text, True, text_color)
         surf.blit(label, label.get_rect(center=self.rect.center))
@@ -104,9 +107,9 @@ class Setup:
 
         for i in range(self.count):
             rect = self.name_rect(i)
-            pygame.draw.rect(surf, IVORY, rect, border_radius=10)
+            rounded(surf, IVORY, rect, border_radius=10)
             if i == self.active:                     
-                pygame.draw.rect(surf, GOLD, rect, 4, border_radius=10)
+                rounded(surf, GOLD, rect, 4, border_radius=10)
             text = self.names[i] or f"Player {i + 1}"
             label = self.app.font.render(text, True, BG)
             surf.blit(label, (rect.x + 16, rect.y + 14))
@@ -172,6 +175,8 @@ class BoardGame:
         self.sell_button = Button(self.card.x + 2 * gap + bw, y1, bw, bh, "Vinde", self.sell_house, "outline")
         self.mortgage_button = Button(self.card.x + gap, y2, cw - 2 * gap, bh, "",self.mortgage, "outline")
         self.pay_button = Button(inner.x, y_big, inner.w, big_h, "", self.game.pay_debt)
+        self.pawn_at = [float(p.poz) for p in self.game.players]
+        self.last_tick = pygame.time.get_ticks()
 
     
     def open_auction(self):
@@ -237,6 +242,8 @@ class BoardGame:
                 self.mortgage_button.text = f"Ipotechează: +{tile.mortgage} lei"
                 self.mortgage_button.enabled = g.can_mortgage(tile)
             buttons.append(self.mortgage_button)
+        if self.is_moving():
+            return [self.menu_button]
         return buttons
 
     def draw_property_card(self, surf):
@@ -244,10 +251,10 @@ class BoardGame:
         if tile is None:
             return
         u = self.u
-        pygame.draw.rect(surf, IVORY, self.card, border_radius=int(18 * u))
+        rounded(surf, IVORY, self.card, border_radius=int(18 * u))
         head = pygame.Rect(self.card.x, self.card.y, self.card.w, int(70 * u))
         colour = getattr(tile, "colour", None)
-        pygame.draw.rect(surf, COLOURS.get(colour, "#3C4846"), head,
+        rounded(surf, COLOURS.get(colour, "#3C4846"), head,
                          border_top_left_radius=int(18 * u),
                          border_top_right_radius=int(18 * u))
         ink = BG if colour in ("yellow", "light_blue") else "white"
@@ -272,7 +279,7 @@ class BoardGame:
         for n, (label, value) in enumerate(rows):
             row = pygame.Rect(self.card.x + int(14 * u), y, self.card.w - int(28 * u), int(30 * u))
             if n == active:
-                pygame.draw.rect(surf, "#FBE7AE", row, border_radius=6)
+                rounded(surf, "#FBE7AE", row, border_radius=6)
             left = self.text_font.render(label, True, BG)
             right = self.text_font.render(str(value), True, BG)
             surf.blit(left, left.get_rect(midleft=(row.x + 8, row.centery)))
@@ -288,7 +295,7 @@ class BoardGame:
         self.game.toggle_mortgage(self.selected_property())
     def draw_panel(self, surf):
         u = self.u
-        pygame.draw.rect(surf, IVORY, self.panel, border_radius=int(20 * u))
+        rounded(surf, IVORY, self.panel, border_radius=int(20 * u))
         inner = self.panel.inflate(int(-44 * u), int(-44 * u))
 
         title = self.title_font.render(f"Rândul: {self.game.current_player.name}", True, BG)
@@ -300,12 +307,12 @@ class BoardGame:
             current = n == self.game.current_idx
             radius = int(14 * u)
             if current:
-                pygame.draw.rect(surf, "#FFFDF7", card, border_radius=radius)
-            pygame.draw.rect(surf, GOLD if current else "#D8CDB2", card, 2, border_radius=radius)
+                rounded(surf, "#FFFDF7", card, border_radius=radius)
+            rounded(surf, GOLD if current else "#D8CDB2", card, 2, border_radius=radius)
 
             # cerc cu inițiala
             center = (card.x + int(33 * u), card.centery)
-            pygame.draw.circle(surf, PAWNS[n], center, int(19 * u))
+            circle(surf, PAWNS[n], center, int(19 * u))
             letter = self.name_font.render(p.name[0].upper(), True, "white")
             surf.blit(letter, letter.get_rect(center=center))
 
@@ -315,7 +322,7 @@ class BoardGame:
             step = min(15 * u, (inner.w - 190 * u) / max(len(p.properties), 1))
             for i, tile in enumerate(p.properties):
                 colour = COLOURS.get(getattr(tile, "colour", None), "#3C4846")
-                pygame.draw.rect(surf, colour, (left + i * step, card.y + int(36 * u), int(12 * u), int(16 * u)),border_radius=3)
+                rounded(surf, colour, (left + i * step, card.y + int(36 * u), int(12 * u), int(16 * u)),border_radius=3)
 
             money = self.money_font.render(f"{p.money} lei", True, BG)
             surf.blit(money, money.get_rect(midright=(card.right - int(14 * u), card.centery)))
@@ -323,7 +330,7 @@ class BoardGame:
 
         # caseta cu mesaje
         box = pygame.Rect(inner.x, y + int(6 * u), inner.w, int(90 * u))
-        pygame.draw.rect(surf, "#FFFDF7", box, border_radius=int(14 * u))
+        rounded(surf, "#FFFDF7", box, border_radius=int(14 * u))
         messages = self.game.log[-2:] or ["Aruncă zarurile ca să începi."]
         line_y = box.y + int(14 * u)
         for message in messages:
@@ -336,7 +343,7 @@ class BoardGame:
 
     def roll(self):
         self.game.step_turn_roll()
-        self.selected = self.game.current_player.poz
+        self.selected = None
 
     def handle(self, event):
         for button in self.visible_buttons():
@@ -346,12 +353,7 @@ class BoardGame:
                 if self.tile_rect(i).collidepoint(event.pos):
                     self.selected = i
 
-    def draw_pawns(self, surf):
-        r = int(self.cell * 0.11)
-        for n, p in enumerate(self.game.players):
-            if p.bankrupt:
-                continue
-            rect = self.tile_rect(p.poz)
+    
 
 
     def draw(self, surf):
@@ -361,7 +363,7 @@ class BoardGame:
             color = "#FBE7AE" if i == self.selected else "#F4EEDF"
             if getattr(tile, "mortgaged", False) and i != self.selected:
                 color = "#BDB9AE"
-            pygame.draw.rect(surf, color, rect)
+            rounded(surf, color, rect)
 
             area = rect.copy()                      # locul pentru text
             if isinstance(tile, Property):          # doar ele au culoare
@@ -381,7 +383,7 @@ class BoardGame:
                     band = (rect.x, rect.y, t, rect.h)
                     area.x += t
                     area.w -= t
-                pygame.draw.rect(surf, COLOURS[tile.colour], band)
+                rounded(surf, COLOURS[tile.colour], band)
                 strip = pygame.Rect(band)
                 s = int(t * 0.7)
                 for n in range(1 if tile.houses == 5 else tile.houses):
@@ -394,11 +396,11 @@ class BoardGame:
                         if tile.houses == 5:
                             house.h = 2 * s
                     color = "#E01B1B" if tile.houses == 5 else "#22C55E" 
-                    pygame.draw.rect(surf, color, house)
-                    pygame.draw.rect(surf, "white", house, 2)       
+                    rounded(surf, color, house)
+                    rounded(surf, "white", house, 2)       
                     
 
-            pygame.draw.rect(surf, "#8D9A8F", rect, 1)
+            rounded(surf, "#8D9A8F", rect, 1)
 
             lines = self.wrap(tile.name, area.w - 6)
             if hasattr(tile, "price"):              # evenimentele nu au preț
@@ -407,6 +409,39 @@ class BoardGame:
         self.draw_pawns(surf)
         self.draw_property_card(surf)     # lipsea
         self.draw_panel(surf)
+
+    
+    def is_moving(self):
+        return any(not p.bankrupt and self.pawn_at[n] != p.poz for n, p in enumerate(self.game.players))
+
+    def pawn_point(self, i, n, r):              # locul pionului n pe căsuța i
+        rect = self.tile_rect(i)
+        x = rect.x + 2 * r + (n % 3) * int(2.3 * r)
+        y = rect.bottom - 2 * r - (n // 3) * int(2.3 * r)
+        return x, y
+    def draw_pawns(self, surf):
+        now = pygame.time.get_ticks()
+        step = min(now - self.last_tick, 50) / 1000 * 8     # 8 = căsuțe pe secundă
+        self.last_tick = now
+        was_moving = self.is_moving()
+        r = int(self.cell * 0.11)
+
+        for n, p in enumerate(self.game.players):
+            if p.bankrupt:
+                continue
+            if (p.poz - self.pawn_at[n]) % 40 <= step:
+                self.pawn_at[n] = float(p.poz)              # a ajuns
+            else:
+                self.pawn_at[n] = (self.pawn_at[n] + step) % 40
+
+            a = int(self.pawn_at[n])                        # căsuța de unde pleacă
+            f = self.pawn_at[n] - a                         # cât a parcurs (0..1)
+            x1, y1 = self.pawn_point(a, n, r)
+            x2, y2 = self.pawn_point((a + 1) % 40, n, r)
+            x = x1 + (x2 - x1) * f
+            y = y1 + (y2 - y1) * f - math.sin(math.pi * f) * r * 1.5   # săritură
+            circle(surf, PAWNS[n], (x, y), r)
+
 
     def wrap(self, text, max_width, font=None):
         font = font or self.font
@@ -475,8 +510,7 @@ class AuctionScreen:
         self.back = Button(*self.r(1220, 36, 164, 44), "", self.go_back)
         self.bids = []
         for n, step in enumerate((10, 50, 100)):
-            button = Button(*self.r(440 + n * 184, 696, 172, 76), "",
-                            lambda s=step: self.game.place_bid(s))
+            button = Button(*self.r(440 + n * 184, 696, 172, 76), "", lambda s=step: self.game.place_bid(s))
             self.bids.append((step, button))
         self.quit = Button(*self.r(440, 790, 540, 52), "", self.game.auction_pass)
 
@@ -496,7 +530,7 @@ class AuctionScreen:
         surf.blit(img, img.get_rect(**{anchor: point}))
 
     def box(self, surf, color, rect, radius, width=0):
-        pygame.draw.rect(surf, color, rect, width, border_radius=int(radius * self.u))
+        rounded(surf, color, rect, width, border_radius=int(radius * self.u))
 
     def go_back(self):
         self.app.scene = self.board
@@ -539,10 +573,10 @@ class AuctionScreen:
 
         height = max(340, 170 + len(rows) * 26)
         head = COLOURS.get(getattr(t, "colour", None), "#3C4846")
-        pygame.draw.rect(surf, head, self.r(56, 104, 320, height),
+        rounded(surf, head, self.r(56, 104, 320, height),
                          border_radius=int(160 * self.u))
         body = self.r(56, 254, 320, height - 150)
-        pygame.draw.rect(surf, "#FFFDF7", body,
+        rounded(surf, "#FFFDF7", body,
                          border_bottom_left_radius=int(18 * self.u),
                          border_bottom_right_radius=int(18 * self.u))
 
@@ -612,8 +646,8 @@ class AuctionScreen:
                 status = "În licitație"
 
             center = self.r(1080, y + 34, 0, 0).topleft
-            pygame.draw.circle(surf, PAWNS[n], center, int(20 * self.u))
-            pygame.draw.circle(surf, "white", center, int(20 * self.u), 2)
+            circle(surf, PAWNS[n], center, int(20 * self.u))
+            circle(surf, "white", center, int(20 * self.u), 2)
             self.text(surf, p.name[0].upper(), self.bold, "white", 1080, y + 34)
             self.text(surf, p.name, self.bold, IVORY, 1112, y + 24, "midleft")
             self.text(surf, status, self.normal, "#C5D6D0", 1112, y + 46, "midleft")
@@ -717,7 +751,7 @@ class TradeScreen(AuctionScreen):          # refolosește r, font, text, box, go
     def draw_side(self, surf, side, idx, x):
         player = self.game.players[idx]
         self.box(surf, IVORY, self.r(x, 120, 514, 744), 18)
-        pygame.draw.rect(surf, PAWNS[idx], self.r(x + 18, 120, 478, 8))
+        rounded(surf, PAWNS[idx], self.r(x + 18, 120, 478, 8))
         verb = "oferă" if side == 0 else "dă"
         self.text(surf, f"{player.name} {verb}", self.big_font, BG, x + 22, 158, "midleft")
         self.text(surf, f"are {player.money} lei", self.bold, BG, x + 492, 158, "midright")
@@ -730,7 +764,7 @@ class TradeScreen(AuctionScreen):          # refolosește r, font, text, box, go
             self.box(surf, "#E3F1E8" if on else "#FFFDF7", rect, 10)
             self.box(surf, "#24704A" if on else "#D8CDB2", rect, 10, 2)
             colour = COLOURS.get(getattr(tile, "colour", None), "#3C4846")
-            pygame.draw.rect(surf, colour, self.r(left + 8, top + 7, 10, 24))
+            rounded(surf, colour, self.r(left + 8, top + 7, 10, 24))
 
             name = tile.name
             while self.normal.size(name)[0] > 160 * self.u:   # taie numele lungi
