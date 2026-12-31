@@ -13,9 +13,9 @@ class GameState:
     phase: str = "ROLL"  # "ROLL", "BUY_DECISION", "END_TURN", "GAME_OVER" ,"AUCTION", "DEBT"
     last_dice: tuple[int, int] = (0, 0)
     log: list[str] = field(default_factory=list)
-    auction_bid: int = 0                  # oferta cea mai mare
-    auction_leader: int | None = None     # indexul celui care conduce
-    auction_turn: int = 0                 # al cui e rândul să liciteze
+    auction_bid: int = 0                  
+    auction_leader: int | None = None     
+    auction_turn: int = 0                 
     auction_players: list[int] = field(default_factory=list)
     debt: int = 0
     creditor: int | None = None
@@ -75,9 +75,8 @@ class GameState:
             self.send_to_jail()
 
     def handle_doubles(self, p, double: bool) -> bool:
-        """Întoarce True dacă pionul trebuie să se miște."""
         if p.in_jail:
-            self.doubles = 0                  # din pușcărie nu mai dai o dată
+            self.doubles = 0                  
             if double:
                 p.in_jail = False
                 p.jail_turns = 0
@@ -91,7 +90,7 @@ class GameState:
             p.in_jail = False
             p.jail_turns = 0
             self.charge(50, None)
-            return self.phase == "ROLL"       # False dacă nu are bani (DEBT)
+            return self.phase == "ROLL"       
 
         self.doubles = self.doubles + 1 if double else 0
         if self.doubles == 3:
@@ -153,10 +152,7 @@ class GameState:
         self.phase = "END_TURN"
         return True
 
-    def pass_buy(self) -> None:
-        self.add_log(f"{self.current_player.name} a refuzat cumpărarea.")
-        self.phase = "END_TURN"
-
+    
     def end_turn(self) -> None:
         alive = [pl for pl in self.players if not pl.bankrupt]
         if len(alive) <= 1:

@@ -54,66 +54,123 @@ class Button:
 class Setup:
     def __init__(self, app):
         self.app = app
-        self.back = Button(80, 40, 140, 44, "Back", self.go_back)
-        self.count = 4
-        self.names=[""]*6
+        self.count = 2
+        self.names = [""] * 6
         self.active = 0
-        self.buttons=[]
-        for n in range(2,7):
-            x=530 + (n-2)*80
-            self.buttons.append(Button(x, 180, 60, 60, str(n), lambda n=n: self.set_count(n)))
-        self.buttons.append(Button(80, 40, 140, 44, "Back", self.go_back))
-        self.buttons.append(Button(530, 760, 380, 60, "Start Game", self.start))
+        self.error = ""
+        self.back_button = Button(80, 40, 140, 44, "Înapoi", self.go_back, "outline")
+        self.start_button = Button(0, 0 , 380, 60, "Începe Jocul", self.start, "gold")
+        self.count_buttons = []
+        for n in range(2, 7):
+            btn = Button(0, 180, 60, 60, str(n), lambda n=n: self.set_count(n))
+            self.count_buttons.append(btn)
 
     def set_count(self, n):
         self.count = n
-        self.active = 0
+        self.active = min(self.active, n - 1)
+        self.error = ""
 
     def go_back(self):
         self.app.scene = MainMenu(self.app)
 
     def start(self):
-        players = self.names[:self.count]
-        if "" not in players and len(set(players)) == len(players):
-            self.app.scene = BoardGame(self.app, players)
+        players = [n.strip() for n in self.names[:self.count]]
+        if any(not name for name in players):
+            self.error = "Completează numele tuturor jucătorilor."
+            return
+        if len(set(players)) != len(players):
+            self.error = "Numele jucătorilor trebuie să fie diferite."
+            return
+        self.app.scene = BoardGame(self.app, players)
 
-        
+    def _layout(self, w, h):
+        step, bw = 80, 60
+        total_w = len(self.count_buttons) * step - (step - bw)
+        start_x = (w - total_w) // 2
+        row_y = 180
+        for i, btn in enumerate(self.count_buttons):
+            btn.rect = pygame.Rect(start_x + i * step, row_y, bw, 60)
+            btn.style = "gold" if (i + 2) == self.count else "dark"
 
-    def name_rect(self, i):                   
-        return pygame.Rect(520, 280 + i * 70, 400, 50)
+        self._list_top = 275
+        self._row_h = 50
+        self._row_gap = 16       # spațiul între câmpurile de nume
+        self._btn_gap = 24       # distanța de la ultimul jucător la „Începe Jocul”
+
+        last_rect = self.name_rect(self.count - 1, w)
+        self.start_button.rect.centerx = w // 2
+        self.start_button.rect.top = last_rect.bottom + self._btn_gap
+
+    def name_rect(self, i, w=None):
+        if w is None:
+            w = self.app.screen.get_width()
+        rw, rh = 420, getattr(self, "_row_h", 50)
+        gap = getattr(self, "_row_gap", 16)
+        y = getattr(self, "_list_top", 275) + i * (rh + gap)
+        return pygame.Rect((w - rw) // 2, y, rw, rh)
+
+    
 
     def handle(self, event):
-        for button in self.buttons:
-            button.handle(event)
+        w, h = self.app.screen.get_size()
+        self._layout(w, h)
 
-        if event.type == pygame.MOUSEBUTTONDOWN:     
+        self.back_button.handle(event)
+        for btn in self.count_buttons:
+            btn.handle(event)
+        self.start_button.handle(event)
+
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             for i in range(self.count):
-                if self.name_rect(i).collidepoint(event.pos):
+                if self.name_rect(i, w).collidepoint(event.pos):
                     self.active = i
 
-        if event.type == pygame.TEXTINPUT and len(self.names[self.active]) < 14:          
-                self.names[self.active] += event.text
+        if event.type == pygame.TEXTINPUT and len(self.names[self.active]) < 14:
+            self.names[self.active] += event.text
+            self.error = ""
 
-        if event.type == pygame.KEYDOWN and event.key == pygame.K_BACKSPACE:
-            self.names[self.active] = self.names[self.active][:-1]
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_BACKSPACE:
+                self.names[self.active] = self.names[self.active][:-1]
+            elif event.key == pygame.K_TAB:
+                self.active = (self.active + 1) % self.count
+            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.start()
 
     def draw(self, surf):
         surf.fill(BG)
-        title = self.app.big.render("Players", True, IVORY)
-        surf.blit(title, title.get_rect(center=(W // 2, 100)))
+        w, h = surf.get_size()
+        self._layout(w, h)
 
-        for button in self.buttons:
-            button.draw(surf, self.app.font)
+        title = self.app.big.render("Jucători", True, IVORY)
+        surf.blit(title, title.get_rect(center=(w // 2, 100)))
+
+        self.back_button.draw(surf, self.app.font)
+        for btn in self.count_buttons:
+            btn.draw(surf, self.app.font)
 
         for i in range(self.count):
-            rect = self.name_rect(i)
-            rounded(surf, IVORY, rect, border_radius=10)
-            if i == self.active:                     
-                rounded(surf, GOLD, rect, 4, border_radius=10)
-            text = self.names[i] or f"Player {i + 1}"
-            label = self.app.font.render(text, True, BG)
-            surf.blit(label, (rect.x + 16, rect.y + 14))
-        
+            rect = self.name_rect(i, w)
+            is_active = i == self.active
+            rounded(surf, "#FFFDF7" if is_active else IVORY, rect, border_radius=12)
+            if is_active:
+                rounded(surf, GOLD, rect, 3, border_radius=12)
+
+            pawn_center = (rect.x + 28, rect.centery)
+            circle(surf, PAWNS[i], pawn_center, 12)
+
+            raw = self.names[i]
+            caret = "|" if (is_active and (pygame.time.get_ticks() // 500) % 2 == 0) else ""
+            text = (raw + caret) if raw or is_active else f"Jucător {i + 1}"
+            color = BG if (raw or is_active) else "#6B756F"
+            label = self.app.font.render(text, True, color)
+            surf.blit(label, label.get_rect(midleft=(rect.x + 52, rect.centery)))
+
+        if self.error:
+            err = self.app.font.render(self.error, True, "#E87A72")
+            surf.blit(err, err.get_rect(center=(w // 2, self.start_button.rect.top - 24)))
+
+        self.start_button.draw(surf, self.app.font)
 
 class BoardGame:
     def __init__(self, app, names):
@@ -143,7 +200,12 @@ class BoardGame:
 
         self.game.players[0].money = 0
         self.game.players[1].money = 0
+        
+        properties = [tile for tile in self.tiles if hasattr(tile, "price")]
+
+        self.game.players[1].add_property(properties[-1])
         """
+        self.game.players[0].jail_card = 1
         # 3. butoanele
         u = h / 900
         self.u = u
@@ -170,7 +232,7 @@ class BoardGame:
         self.end_button = Button(inner.x, y_big, inner.w, big_h, "Termină tura",self.game.end_turn, "dark")
         self.buy_button = Button(inner.x, y_small, small_w, small_h, "Cumpără",self.game.buy_current, "outline")
         self.auction_button = Button(inner.x + small_w + gap, y_small, small_w, small_h, "Licitație", self.open_auction, "outline")        
-        self.trade_button = Button(inner.x + 2 * (small_w + gap), y_small, small_w, small_h, "Trade", self.open_trade, "outline")
+        self.trade_button = Button(inner.x + 2 * (small_w + gap), y_small, small_w, small_h, "Schimb", self.open_trade, "outline")
         cw, ch = int(360 * u), int(520 * u)
         self.card = pygame.Rect(0, 0, cw, ch)
         self.card.center = (int(self.left + self.size / 2), int(self.top + self.size / 2))
@@ -512,7 +574,7 @@ class BoardGame:
 class MainMenu:
     def __init__(self, app):
         self.app = app
-        self.button = Button(96, 450, 380, 64, "New Game", self.new_game)
+        self.button = Button(96, 450, 380, 64, "Joc Nou", self.new_game)
 
     def new_game(self):
         self.app.scene = Setup(self.app)
